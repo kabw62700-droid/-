@@ -1,11 +1,37 @@
-<div align="center">
+# SARA AI MAX (Android — Arabic RTL)
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+تطبيق Android أصلي مبني بلغة **Kotlin + Jetpack Compose + Material 3** بواجهة عربية داكنة (RTL) وبنية معيارية نظيفة.
 
-  <h1>Built with AI Studio</h2>
+## المزايا المنفّذة فعلياً (بدون ردود أو إرسالات وهمية)
 
-  <p>The fastest path from prompt to production with Gemini.</p>
+1. **المصادقة ومساحات العمل المعزولة**
+   - تسجيل دخول حقيقي عبر **Google Sign-In (Jetpack Credential Manager + Firebase Auth)**.
+   - عرض صريح لحالة موفّرات المصادقة الإضافية (`GitHub OAuth` و `Phone OTP`) كـ **"غير مُعدّ"**.
+   - مساحات عمل افتراضية معزولة: **شخصي**، **عمل**، **برمجة** مع إمكانية إضافة مساحات جديدة.
 
-  <a href="https://aistudio.google.com/apps">Start building</a>
+2. **الدردشة الفورية متعددة النماذج + الذاكرة + الوسائط**
+   - **Gemini المدمج** عبر **Firebase AI Logic** (`gemini-4-hydrogen` مع تحويل تلقائي عند الأعطال المؤقتة إلى `gemini-3.5-flash-lite`) بدون الحاجة لأي مفتاح API في الكود.
+   - **موجه OpenAI-compatible حقيقي** لـ `OpenAI` و `DeepSeek` و `Groq` وأي خادم مخصص/IP يتم إدخال رابط ومفتاحه في الخزنة المشفّرة.
+   - **ذاكرة دائمة لكل مساحة عمل** (CRUD في Firestore) تُحقَن تلقائياً في System Prompt.
+   - **توليد الصور** عبر `gemini-nano-banana-2.1` أو نقطة نهاية مخصصة، و**توليد الفيديو** عبر نقطة نهاية مخصصة يضيفها المستخدم في الخزنة.
 
-</div>
+3. **التغذية الاجتماعية (Feed)**
+   - نشر نصوص، روابط صور (HTTPS)، وبطاقات أدوات GitHub أو الأتمتة، مع إعجابات وتعليقات محفوظة في Firestore.
+
+4. **مستكشف GitHub الحقيقي**
+   - بحث مباشر عبر GitHub REST API، تصفح المجلدات والملفات، عارض كود بخط `JetBrains Mono`، رابط تنزيل ZIP مباشر، وحفظ تعريف الأداة في المكتبة بدون تنفيذ أوامر عشوائية.
+
+5. **الأتمتة، القنوات، الموافقات البشرية، و Kill Switch**
+   - منشئ قواعد أتمتة بصري (`Trigger ← AI Step ← Target`).
+   - موصلات فعلية: **Telegram Bot API** (`getUpdates` + `sendMessage`)، **Webhook / n8n / Make**، **Gmail SMTP over TLS (465)**، و **WhatsApp Bridge API**.
+   - طابور موافقات بشرية (Human-in-the-Loop) + **Kill Switch** لإيقاف جميع الأتمتة فوراً + **سجل تدقيق (Audit Logs)** غير قابل للتعديل.
+
+6. **الخزنة المشفرة والنسخ الاحتياطي**
+   - تشفير **AES-256-GCM** محلي عبر **Android Keystore** لحفظ المفاتيح ونقاط النهاية على الجهاز فقط (لا تُرفع للسحابة ولا تُضمّن في النسخ الاحتياطي).
+   - تصدير نسخة احتياطية آمنة بصيغة **JSON** (خالية من الأسرار).
+
+## الأمان والقواعد
+
+- جميع مجموعات Firestore معزولة لكل مستخدم عبر `firestore.rules` مع اختبارات `firestore.test.js` (`pass 3 / fail 0`).
+- App Check مُهيأ في `MainActivity.onCreate()` قبل إنشاء أي واجهة أو ViewModel.
+- لا توجد أي مفاتيح API أو كلمات مرور مكتوبة داخل الشيفرة المصدرية.

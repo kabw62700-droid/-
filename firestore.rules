@@ -1,0 +1,282 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Shared Hardened Helpers ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+    function incoming() { return request.resource.data; }
+    function existing() { return resource.data; }
+    function isSignedIn() { return request.auth != null; }
+    function isOwner(userId) { return isSignedIn() && request.auth.uid == userId; }
+    function isValidTs(val) { return val is timestamp && val <= request.time; }
+
+    // --- Entity Validation Helpers ---
+    function isValidUserProfile(data, userId) {
+      return data.userId == userId &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+        (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 1000)) &&
+        data.killSwitch is bool &&
+        (!('activeWorkspaceId' in data) || (data.activeWorkspaceId is string && data.activeWorkspaceId.size() <= 128)) &&
+        isValidTs(data.createdAt) &&
+        isValidTs(data.updatedAt);
+    }
+
+    function isValidWorkspace(data, userId) {
+      return data.userId == userId &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 60 &&
+        data.description is string && data.description.size() <= 240 &&
+        data.accentHex is string && data.accentHex.size() >= 4 && data.accentHex.size() <= 16 &&
+        isValidTs(data.createdAt) &&
+        isValidTs(data.updatedAt);
+    }
+
+    function isValidChatMessage(data, userId) {
+      return data.userId == userId &&
+        data.workspaceId is string && data.workspaceId.size() >= 1 && data.workspaceId.size() <= 128 &&
+        data.role in ['user', 'assistant', 'system'] &&
+        data.content is string && data.content.size() >= 1 && data.content.size() <= 32000 &&
+        data.provider is string && data.provider.size() >= 1 && data.provider.size() <= 80 &&
+        data.modelName is string && data.modelName.size() >= 1 && data.modelName.size() <= 120 &&
+        (!('mediaUrl' in data) || (data.mediaUrl is string && data.mediaUrl.size() <= 2000)) &&
+        data.mediaType in ['none', 'image', 'video'] &&
+        data.status in ['sent', 'error'] &&
+        isValidTs(data.createdAt);
+    }
+
+    function isValidMemoryItem(data, userId) {
+      return data.userId == userId &&
+        data.workspaceId is string && data.workspaceId.size() >= 1 && data.workspaceId.size() <= 128 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        data.content is string && data.content.size() >= 1 && data.content.size() <= 4000 &&
+        data.category in ['fact', 'preference', 'instruction', 'context'] &&
+        data.enabled is bool &&
+        isValidTs(data.createdAt) &&
+        isValidTs(data.updatedAt);
+    }
+
+    function isValidFeedPost(data, userId) {
+      return data.userId == userId &&
+        data.workspaceId is string && data.workspaceId.size() >= 1 && data.workspaceId.size() <= 128 &&
+        data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 120 &&
+        data.content is string && data.content.size() >= 1 && data.content.size() <= 8000 &&
+        (!('mediaUrl' in data) || (data.mediaUrl is string && data.mediaUrl.size() <= 2000)) &&
+        (!('cardTitle' in data) || (data.cardTitle is string && data.cardTitle.size() <= 200)) &&
+        data.cardType in ['none', 'github_tool', 'automation'] &&
+        data.likesCount is int && data.likesCount >= 0 && data.likesCount <= 1000000 &&
+        data.likedByUser is bool &&
+        data.commentsCount is int && data.commentsCount >= 0 && data.commentsCount <= 1000000 &&
+        isValidTs(data.createdAt) &&
+        isValidTs(data.updatedAt);
+    }
+
+    function isValidPostComment(data, userId) {
+      return data.userId == userId &&
+        data.postId is string && data.postId.size() >= 1 && data.postId.size() <= 128 &&
+        data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 120 &&
+        data.content is string && data.content.size() >= 1 && data.content.size() <= 2000 &&
+        isValidTs(data.createdAt);
+    }
+
+    function isValidGitHubTool(data, userId) {
+      return data.userId == userId &&
+        data.workspaceId is string && data.workspaceId.size() >= 1 && data.workspaceId.size() <= 128 &&
+        data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 200 &&
+        data.description is string && data.description.size() <= 1000 &&
+        data.htmlUrl is string && data.htmlUrl.size() <= 500 &&
+        data.zipUrl is string && data.zipUrl.size() <= 500 &&
+        data.language is string && data.language.size() <= 80 &&
+        data.stars is int && data.stars >= 0 && data.stars <= 100000000 &&
+        data.defaultBranch is string && data.defaultBranch.size() <= 120 &&
+        isValidTs(data.createdAt);
+    }
+
+    function isValidAutomationRule(data, userId) {
+      return data.userId == userId &&
+        data.workspaceId is string && data.workspaceId.size() >= 1 && data.workspaceId.size() <= 128 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.triggerType in ['manual', 'chat_keyword', 'schedule_note', 'new_post'] &&
+        data.triggerValue is string && data.triggerValue.size() <= 300 &&
+        data.aiPromptTemplate is string && data.aiPromptTemplate.size() <= 4000 &&
+        data.targetType in ['telegram', 'webhook', 'gmail_smtp', 'whatsapp_bridge'] &&
+        data.targetConfig is string && data.targetConfig.size() <= 500 &&
+        data.requiresApproval is bool &&
+        data.enabled is bool &&
+        data.lastRunStatus is string && data.lastRunStatus.size() <= 200 &&
+        isValidTs(data.createdAt) &&
+        isValidTs(data.updatedAt);
+    }
+
+    function isValidApprovalRequest(data, userId) {
+      return data.userId == userId &&
+        data.workspaceId is string && data.workspaceId.size() >= 1 && data.workspaceId.size() <= 128 &&
+        data.automationId is string && data.automationId.size() >= 1 && data.automationId.size() <= 128 &&
+        data.automationName is string && data.automationName.size() >= 1 && data.automationName.size() <= 120 &&
+        data.targetType in ['telegram', 'webhook', 'gmail_smtp', 'whatsapp_bridge'] &&
+        data.targetSummary is string && data.targetSummary.size() <= 300 &&
+        data.payloadPreview is string && data.payloadPreview.size() <= 4000 &&
+        data.status in ['pending', 'approved', 'rejected', 'executed', 'failed'] &&
+        (!('resultMessage' in data) || (data.resultMessage is string && data.resultMessage.size() <= 1000)) &&
+        isValidTs(data.createdAt) &&
+        isValidTs(data.updatedAt);
+    }
+
+    function isValidAuditLog(data, userId) {
+      return data.userId == userId &&
+        data.workspaceId is string && data.workspaceId.size() >= 1 && data.workspaceId.size() <= 128 &&
+        data.actionType is string && data.actionType.size() >= 1 && data.actionType.size() <= 80 &&
+        data.actor is string && data.actor.size() >= 1 && data.actor.size() <= 120 &&
+        data.target is string && data.target.size() <= 300 &&
+        data.status in ['success', 'warning', 'error', 'blocked'] &&
+        data.details is string && data.details.size() <= 2000 &&
+        isValidTs(data.createdAt);
+    }
+
+    // --- User Root & Subcollections ---
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if isOwner(userId);
+      allow create: if isOwner(userId) && isValidId(userId) &&
+        incoming().keys().hasAll(['userId', 'displayName', 'killSwitch', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'displayName', 'photoUrl', 'killSwitch', 'activeWorkspaceId', 'createdAt', 'updatedAt']) &&
+        isValidUserProfile(incoming(), userId);
+      allow update: if isOwner(userId) && isValidId(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoUrl', 'killSwitch', 'activeWorkspaceId', 'updatedAt']);
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      match /workspaces/{workspaceId} {
+        allow get: if isOwner(userId) && isValidId(workspaceId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(workspaceId) &&
+          incoming().keys().hasAll(['userId', 'name', 'description', 'accentHex', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'name', 'description', 'accentHex', 'createdAt', 'updatedAt']) &&
+          isValidWorkspace(incoming(), userId);
+        allow update: if isOwner(userId) && isValidId(workspaceId) &&
+          isValidWorkspace(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'accentHex', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(workspaceId);
+      }
+
+      match /messages/{messageId} {
+        allow get: if isOwner(userId) && isValidId(messageId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(messageId) &&
+          incoming().keys().hasAll(['userId', 'workspaceId', 'role', 'content', 'provider', 'modelName', 'mediaType', 'status', 'createdAt']) &&
+          incoming().keys().hasOnly(['userId', 'workspaceId', 'role', 'content', 'provider', 'modelName', 'mediaUrl', 'mediaType', 'status', 'createdAt']) &&
+          isValidChatMessage(incoming(), userId);
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(messageId);
+      }
+
+      match /memory_items/{memoryId} {
+        allow get: if isOwner(userId) && isValidId(memoryId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(memoryId) &&
+          incoming().keys().hasAll(['userId', 'workspaceId', 'title', 'content', 'category', 'enabled', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'workspaceId', 'title', 'content', 'category', 'enabled', 'createdAt', 'updatedAt']) &&
+          isValidMemoryItem(incoming(), userId);
+        allow update: if isOwner(userId) && isValidId(memoryId) &&
+          isValidMemoryItem(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().workspaceId == existing().workspaceId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'content', 'category', 'enabled', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(memoryId);
+      }
+
+      match /posts/{postId} {
+        allow get: if isOwner(userId) && isValidId(postId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(postId) &&
+          incoming().keys().hasAll(['userId', 'workspaceId', 'authorName', 'content', 'cardType', 'likesCount', 'likedByUser', 'commentsCount', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'workspaceId', 'authorName', 'content', 'mediaUrl', 'cardTitle', 'cardType', 'likesCount', 'likedByUser', 'commentsCount', 'createdAt', 'updatedAt']) &&
+          isValidFeedPost(incoming(), userId);
+        allow update: if isOwner(userId) && isValidId(postId) &&
+          isValidFeedPost(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['likesCount', 'likedByUser', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['commentsCount', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['content', 'mediaUrl', 'updatedAt'])
+          );
+        allow delete: if isOwner(userId) && isValidId(postId);
+      }
+
+      match /comments/{commentId} {
+        allow get: if isOwner(userId) && isValidId(commentId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(commentId) &&
+          incoming().keys().hasAll(['userId', 'postId', 'authorName', 'content', 'createdAt']) &&
+          incoming().keys().hasOnly(['userId', 'postId', 'authorName', 'content', 'createdAt']) &&
+          isValidPostComment(incoming(), userId);
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(commentId);
+      }
+
+      match /github_tools/{toolId} {
+        allow get: if isOwner(userId) && isValidId(toolId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(toolId) &&
+          incoming().keys().hasAll(['userId', 'workspaceId', 'fullName', 'description', 'htmlUrl', 'zipUrl', 'language', 'stars', 'defaultBranch', 'createdAt']) &&
+          incoming().keys().hasOnly(['userId', 'workspaceId', 'fullName', 'description', 'htmlUrl', 'zipUrl', 'language', 'stars', 'defaultBranch', 'createdAt']) &&
+          isValidGitHubTool(incoming(), userId);
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(toolId);
+      }
+
+      match /automations/{automationId} {
+        allow get: if isOwner(userId) && isValidId(automationId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(automationId) &&
+          incoming().keys().hasAll(['userId', 'workspaceId', 'name', 'triggerType', 'triggerValue', 'aiPromptTemplate', 'targetType', 'targetConfig', 'requiresApproval', 'enabled', 'lastRunStatus', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'workspaceId', 'name', 'triggerType', 'triggerValue', 'aiPromptTemplate', 'targetType', 'targetConfig', 'requiresApproval', 'enabled', 'lastRunStatus', 'createdAt', 'updatedAt']) &&
+          isValidAutomationRule(incoming(), userId);
+        allow update: if isOwner(userId) && isValidId(automationId) &&
+          isValidAutomationRule(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'triggerType', 'triggerValue', 'aiPromptTemplate', 'targetType', 'targetConfig', 'requiresApproval', 'enabled', 'lastRunStatus', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(automationId);
+      }
+
+      match /approvals/{approvalId} {
+        allow get: if isOwner(userId) && isValidId(approvalId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(approvalId) &&
+          incoming().keys().hasAll(['userId', 'workspaceId', 'automationId', 'automationName', 'targetType', 'targetSummary', 'payloadPreview', 'status', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'workspaceId', 'automationId', 'automationName', 'targetType', 'targetSummary', 'payloadPreview', 'status', 'resultMessage', 'createdAt', 'updatedAt']) &&
+          isValidApprovalRequest(incoming(), userId);
+        allow update: if isOwner(userId) && isValidId(approvalId) &&
+          isValidApprovalRequest(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          !(existing().status in ['executed', 'rejected']) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'resultMessage', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(approvalId);
+      }
+
+      match /audit_logs/{logId} {
+        allow get: if isOwner(userId) && isValidId(logId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(logId) &&
+          incoming().keys().hasAll(['userId', 'workspaceId', 'actionType', 'actor', 'target', 'status', 'details', 'createdAt']) &&
+          incoming().keys().hasOnly(['userId', 'workspaceId', 'actionType', 'actor', 'target', 'status', 'details', 'createdAt']) &&
+          isValidAuditLog(incoming(), userId);
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(logId);
+      }
+    }
+  }
+}

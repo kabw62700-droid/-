@@ -1,0 +1,6 @@
+{
+  "name": "SARA AI MAX",
+  "description": "منصة ذكاء اصطناعي متكاملة بالعربية (RTL) — محادثات متعددة النماذج، ذاكرة لكل مساحة عمل، تغذية اجتماعية، مستكشف GitHub، أتمتة بموافقات بشرية، وخزنة مفاتيح مشفرة.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
